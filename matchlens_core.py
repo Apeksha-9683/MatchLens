@@ -327,10 +327,10 @@ def load_whisper(model_name: str = "base.en"):
     return WhisperModel(model_name, device="cpu", compute_type="int8")
 
 
-def transcribe_whisper(model, wav_path: str, duration: float, progress_cb=None):
+def transcribe_whisper(model, wav_path: str, duration: float, progress_cb=None, prompt=None):
     segments, _ = model.transcribe(
         wav_path, language="en", beam_size=5, vad_filter=False,
-        condition_on_previous_text=False, initial_prompt=CRICKET_PROMPT,
+        condition_on_previous_text=False, initial_prompt=prompt or CRICKET_PROMPT,
     )
     out = []
     for s in segments:

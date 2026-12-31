@@ -4,6 +4,7 @@ import io
 import os
 import shutil
 import tempfile
+import time
 from collections import Counter
 
 import imageio_ffmpeg
@@ -11,9 +12,14 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+import auth
+import extras
 import matchlens_core as mc
+import sources
+import sports
+import theme
 
-st.set_page_config(page_title="MatchLens | Sports Intelligence", page_icon="🏏",
+st.set_page_config(page_title="MatchLens | Match summariser", page_icon="🏆",
                    layout="wide", initial_sidebar_state="expanded")
 
 STYLE = {
@@ -25,47 +31,42 @@ STYLE = {
     mc.CROWD_LABEL: ("📣", "#8fa8bd"),
 }
 
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
-:root { --line:rgba(148,180,210,.16); --muted:#91a6bb; --cyan:#4de1d2; --gold:#f6c66b; }
-.stApp { background: radial-gradient(ellipse at 10% 0%, #142b42 0%, #07111f 42%, #050c16 100%); color:#eef6ff; font-family:'DM Sans',sans-serif; }
-html, body, [class*="css"] { font-family:'DM Sans',sans-serif; }
-.block-container { padding-top:1.6rem; padding-bottom:3rem; max-width:1240px; }
-h1,h2,h3 { font-family:'Space Grotesk',sans-serif !important; color:#f4f8ff !important; }
-p, label, .stMarkdown { color:#d7e3ef; }
-[data-testid="stSidebar"] { background:#091625; border-right:1px solid var(--line); }
-[data-testid="stFileUploader"] { background:rgba(13,27,44,.78); border:1px dashed rgba(77,225,210,.45); border-radius:16px; padding:14px; }
-.stButton>button { width:100%; background:linear-gradient(100deg,#27bfb7,#4de1d2); color:#06202a; border:0; border-radius:11px; font-weight:800; min-height:3rem; box-shadow:0 8px 24px rgba(39,191,183,.18); }
-.stButton>button:hover { background:linear-gradient(100deg,#54e6d9,#9bf4e9); color:#06202a; border:0; }
-.stDownloadButton>button { width:100%; background:#14283b; color:#eaf6ff; border:1px solid var(--line); border-radius:10px; }
-div[data-testid="stMetric"] { background:linear-gradient(145deg,rgba(17,39,59,.95),rgba(10,25,40,.95)); border:1px solid var(--line); padding:17px 18px; border-radius:15px; }
-div[data-testid="stMetricLabel"] { color:#91a6bb; }
-div[data-testid="stMetricValue"] { color:#f5fbff; font-family:'Space Grotesk',sans-serif; }
-hr { border-color:var(--line); }
-.hero { background:linear-gradient(115deg,rgba(18,49,69,.96),rgba(12,28,47,.92)); border:1px solid rgba(77,225,210,.25); border-radius:22px; padding:27px 30px; margin-bottom:22px; box-shadow:0 18px 50px rgba(0,0,0,.18); }
-.eyebrow { color:var(--cyan); letter-spacing:2.2px; font-size:11px; font-weight:800; text-transform:uppercase; }
-.hero-title { font-family:'Space Grotesk',sans-serif; font-size:36px; line-height:1.12; font-weight:700; color:#f5fbff; margin:9px 0 8px; }
-.hero-sub { color:#a9bfd2; font-size:15px; max-width:720px; }
-.pill { display:inline-block; padding:6px 11px; border-radius:99px; background:rgba(77,225,210,.11); color:#73eee1; border:1px solid rgba(77,225,210,.24); font-size:11px; font-weight:700; margin-right:6px; }
-.section-label { color:#8fa8bd; font-size:11px; letter-spacing:1.8px; font-weight:800; text-transform:uppercase; margin:10px 0 12px; }
-.panel { background:rgba(13,27,44,.88); border:1px solid var(--line); border-radius:17px; padding:19px; }
-.step { display:flex; gap:12px; align-items:flex-start; margin:12px 0; }
-.step-num { background:rgba(77,225,210,.12); color:#63e8dc; border:1px solid rgba(77,225,210,.25); width:27px; height:27px; min-width:27px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:12px; }
-.step-text { color:#c7d7e5; font-size:13px; padding-top:3px; }
-.event { background:rgba(18,39,58,.85); border:1px solid var(--line); border-left-width:4px; border-radius:12px; padding:12px 14px; margin:8px 0; }
-.event-time { color:var(--gold); font-family:'Space Grotesk',sans-serif; font-weight:700; }
-.event-type { font-weight:800; font-size:12px; text-transform:uppercase; letter-spacing:1px; }
-.badge { display:inline-block; padding:2px 8px; border-radius:99px; font-size:10px; font-weight:700; margin-left:8px; letter-spacing:.4px; }
-.b-ok { background:rgba(126,231,135,.14); color:#7ee787; border:1px solid rgba(126,231,135,.3); }
-.b-text { background:rgba(77,225,210,.10); color:#73eee1; border:1px solid rgba(77,225,210,.25); }
-.b-crowd { background:rgba(143,168,189,.14); color:#b8cadb; border:1px solid rgba(143,168,189,.3); }
-.confbar { height:4px; border-radius:4px; background:rgba(148,180,210,.15); margin-top:9px; overflow:hidden; }
-.confbar>div { height:100%; border-radius:4px; }
-.small-muted { color:#91a6bb; font-size:12px; }
-[data-testid="stAlert"] { border-radius:12px; }
-</style>
-""", unsafe_allow_html=True)
+st.markdown(theme.CSS, unsafe_allow_html=True)
+
+
+def log_out():
+    st.session_state.clear()
+
+
+# Nothing below this gate runs without a valid session.
+if st.session_state.get("user") and time.time() - st.session_state.get("seen", 0) > auth.IDLE_SECONDS:
+    log_out()
+    st.info("You were logged out after 30 minutes without activity.")
+if not st.session_state.get("user"):
+    st.markdown(theme.BANNER, unsafe_allow_html=True)
+    _, middle, _ = st.columns([1, 1.4, 1])
+    with middle:
+        login_tab, signup_tab = st.tabs(["Log in", "Sign up"])
+        with login_tab, st.form("login"):
+            name = st.text_input("Username", max_chars=20)
+            password = st.text_input("Password", type="password", max_chars=128)
+            if st.form_submit_button("Log in"):
+                ok, result = auth.log_in(name, password)
+                if ok:
+                    st.session_state.update(user=result, seen=time.time())
+                    st.rerun()
+                st.error(result)
+        with signup_tab, st.form("signup"):
+            name = st.text_input("Choose a username", max_chars=20)
+            email = st.text_input("Email", max_chars=254)
+            password = st.text_input("Create a password", type="password", max_chars=128,
+                                     help="10+ characters with uppercase, lowercase, a number and a symbol.")
+            confirm = st.text_input("Confirm password", type="password", max_chars=128)
+            if st.form_submit_button("Create account"):
+                ok, message = auth.sign_up(name, email, password, confirm)
+                (st.success if ok else st.error)(message)
+    st.stop()
+st.session_state["seen"] = time.time()
 
 
 # ----------------------------------------------------------------------------
@@ -76,7 +77,7 @@ def get_whisper(name):
     return mc.load_whisper(name)
 
 
-def run_pipeline(uploaded, engine, language, whisper_model):
+def run_pipeline(uploaded, engine, language, whisper_model, score_box=None, sport="Cricket"):
     tmp = tempfile.mkdtemp(prefix="matchlens_")
     try:
         ext = os.path.splitext(uploaded.name)[1] or ".mp4"
@@ -106,14 +107,26 @@ def run_pipeline(uploaded, engine, language, whisper_model):
         def cb(frac):
             bar.progress(min(0.08 + 0.9 * frac, 0.98), text=f"Transcribing commentary… {int(frac * 100)}%")
 
+        started = time.time()
         if engine == "whisper":
             with st.spinner("Loading Whisper model (the first run downloads it, one-time)…"):
                 model = get_whisper(whisper_model)
-            segments = mc.transcribe_whisper(model, speech, duration, cb)
+            segments = mc.transcribe_whisper(model, speech, duration, cb, prompt=mc.CRICKET_PROMPT if sport == "Cricket" else f"{sport} commentary.")
         else:
             segments = mc.transcribe_google(speech, language=language, progress_cb=cb)
+        speech_secs, started = time.time() - started, time.time()
+        readings = []
+        if score_box:
+            bar.progress(0.0, text="Reading the scoreboard (the first run can take a few minutes)…")
+            try:
+                readings = extras.read_scoreboard(
+                    vpath, score_box, **({} if sport == "Cricket" else {"every": max(2.0, duration / 60), "max_seconds": 60}), parse=extras.parse_scoreboard if sport == "Cricket" else lambda t: sports.parse_score(sport, t), progress_cb=lambda f: bar.progress(f, text="Reading the scoreboard…"))
+                if not readings:
+                    st.warning("No score was read. Adjust the scoreboard box so it covers the score, then analyse again.")
+            except Exception as exc:  # keep the audio results if OCR fails
+                st.warning(f"Scoreboard reading failed: {exc}")
         bar.progress(1.0, text="Analysis complete")
-        return {"duration": duration, "segments": segments, "db": db, "win": win, "engine": engine}
+        return {"timing": (speech_secs, time.time() - started), "readings": readings, "box": score_box, "duration": duration, "segments": segments, "db": db, "win": win, "engine": engine}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -138,7 +151,7 @@ def timeline_svg(db, win, events, duration):
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" font-family="Arial, sans-serif">',
            '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4de1d2" stop-opacity=".55"/>'
            '<stop offset="1" stop-color="#4de1d2" stop-opacity=".03"/></linearGradient></defs>',
-           f'<rect width="{W}" height="{H}" rx="14" fill="#0d1b2c"/>',
+           f'<rect width="{W}" height="{H}" rx="14" fill="#111c58"/>',
            f'<polygon points="{area}" fill="url(#g)"/>',
            f'<polyline points="{line}" fill="none" stroke="#4de1d2" stroke-width="1.6"/>']
     t = 0
@@ -161,7 +174,11 @@ def timeline_svg(db, win, events, duration):
 
 def event_card(e):
     emoji, color = STYLE.get(e["event"], ("•", "#fff"))
-    badge = {"commentary+crowd": '<span class="badge b-ok">✓ CROWD CONFIRMED</span>',
+    badge = {"confirmed by scoreboard": '<span class="badge b-ok">✓ SCOREBOARD</span>',
+             "scoreboard": '<span class="badge b-ok">SCOREBOARD ONLY</span>',
+             "not on scoreboard": '<span class="badge b-crowd">NOT ON SCOREBOARD · REVIEW</span>',
+             "edited by you": '<span class="badge b-text">EDITED</span>',
+             "commentary+crowd": '<span class="badge b-ok">✓ CROWD CONFIRMED</span>',
              "commentary": '<span class="badge b-text">COMMENTARY</span>',
              "crowd": '<span class="badge b-crowd">CROWD ONLY · REVIEW</span>'}[e["source"]]
     pct = int(e["confidence"] * 100)
@@ -179,10 +196,13 @@ def event_card(e):
 # sidebar
 # ----------------------------------------------------------------------------
 with st.sidebar:
-    st.markdown("## 🏏 MATCHLENS")
-    st.markdown("<span class='pill'>PROTOTYPE 02</span>", unsafe_allow_html=True)
+    st.markdown("## 🏆 MatchLens")
+    st.markdown(f"Signed in as **{st.session_state['user']}**")
+    st.button("Log out", on_click=log_out)
     st.markdown("---")
-    st.markdown("**⚙️ DETECTION SETTINGS**")
+    sport = st.selectbox("Sport", list(sports.SPORTS))
+    STYLE = sports.style(sport, STYLE)
+    st.markdown("**Detection settings**")
     has_whisper = mc.whisper_available()
     options = (["Whisper · offline, most accurate"] if has_whisper else []) + ["Google · online, quick"]
     engine_label = st.radio("Speech engine", options, help="Whisper understands noisy cricket commentary far better.")
@@ -204,162 +224,282 @@ with st.sidebar:
     sens = st.slider("Crowd sensitivity", 1.2, 4.0, 2.0, 0.1,
                      help="Lower = more sensitive (more crowd moments).", disabled=not use_crowd)
     crowd_only = st.toggle("Show crowd-only moments", value=True, disabled=not use_crowd)
-    st.markdown("---")
-    st.markdown("**PIPELINE**")
-    for n, label in enumerate(["Video upload", "Audio extraction", "Commentary transcription",
-                               "Crowd-roar analysis", "Event fusion", "Summary report"], 1):
-        st.markdown(f"<div class='step'><div class='step-num'>{n}</div><div class='step-text'>{label}</div></div>",
-                    unsafe_allow_html=True)
-    st.markdown("---")
-    st.markdown("<div class='small-muted'>Audio-based analysis: commentary + crowd. Does not inspect video frames.</div>",
-                unsafe_allow_html=True)
-
 # ----------------------------------------------------------------------------
 # hero + upload
 # ----------------------------------------------------------------------------
-st.markdown("""
-<div class="hero">
-  <div class="eyebrow">AI-ASSISTED SPORTS ANALYTICS · CRICKET</div>
-  <div class="hero-title">Every match has a story.<br>Find the moments that matter.</div>
-  <div class="hero-sub">MatchLens listens to the commentator <b>and</b> the crowd to detect sixes, fours, wickets and milestones, then builds a timestamped match report you can jump straight into.</div>
-  <div style="margin-top:17px"><span class="pill">COMMENTARY AI</span><span class="pill">CROWD-ROAR DETECTION</span><span class="pill">KEY MOMENTS</span></div>
-</div>
-""", unsafe_allow_html=True)
-
-left, right = st.columns([1.55, 1], gap="large")
-with left:
-    st.markdown("<div class='section-label'>01 / Upload match footage</div>", unsafe_allow_html=True)
-    uploaded = st.file_uploader("Choose a cricket video", type=["mp4", "mov", "mkv", "avi", "webm", "m4v"],
-                                label_visibility="collapsed")
-    if uploaded:
-        st.video(uploaded)
-        st.markdown(f"<div class='small-muted'>Selected file · {html.escape(uploaded.name)} · {uploaded.size / 1024 / 1024:.1f} MB</div>",
-                    unsafe_allow_html=True)
-    else:
-        st.markdown("<div class='panel'><div style='font-size:34px'>🎥</div><h3 style='margin:8px 0'>Drop your match clip here</h3>"
-                    "<div class='small-muted'>MP4, MOV, MKV, AVI or WEBM · Works best with live commentary audio</div></div>",
-                    unsafe_allow_html=True)
-with right:
-    st.markdown("<div class='section-label'>02 / What happens next?</div>", unsafe_allow_html=True)
-    st.markdown("""
-    <div class="panel">
-      <div class="step"><div class="step-num">1</div><div class="step-text"><b>Extract & clean audio</b><br><span class="small-muted">Isolate and boost the commentary</span></div></div>
-      <div class="step"><div class="step-num">2</div><div class="step-text"><b>Transcribe</b><br><span class="small-muted">Cricket-aware speech recognition</span></div></div>
-      <div class="step"><div class="step-num">3</div><div class="step-text"><b>Listen to the crowd</b><br><span class="small-muted">Detect roars that signal big moments</span></div></div>
-      <div class="step"><div class="step-num">4</div><div class="step-text"><b>Fuse & report</b><br><span class="small-muted">Confidence-scored, timestamped highlights</span></div></div>
-    </div>
-    """, unsafe_allow_html=True)
-
-# ----------------------------------------------------------------------------
-# analysis
-# ----------------------------------------------------------------------------
-st.markdown("<div class='section-label' style='margin-top:25px'>03 / Match intelligence</div>", unsafe_allow_html=True)
-
-if uploaded:
-    file_key = f"{uploaded.name}:{uploaded.size}"
-    if st.button("⚡ ANALYSE MATCH & GENERATE SUMMARY"):
-        try:
-            res = run_pipeline(uploaded, engine, language, whisper_model)
-        except Exception as exc:  # friendly error, never a stack trace
-            res = None
-            st.error(f"Analysis stopped: {exc}")
-        if res:
-            res["key"] = file_key
-            st.session_state["result"] = res
-
-    res = st.session_state.get("result")
-    if res and res.get("key") == file_key:
-        duration, segments = res["duration"], res["segments"]
-
-        # Everything below is recomputed instantly when sidebar filters change.
-        text_events = mc.find_events(segments, min_conf=min_conf,
-                                     dedupe_window=3.0 if res["engine"] == "whisper" else 7.0)
-        peaks = mc.detect_crowd_peaks(res["db"], res["win"], sensitivity=sens) if use_crowd else []
-        events = mc.fuse(text_events, peaks, segments, include_crowd_only=use_crowd and crowd_only)
-        if use_crowd:
-            events = [e for e in events if e["source"] != "crowd" or e["confidence"] >= min_conf - 0.15]
-        summary = mc.build_summary(events, duration)
-        counts = Counter(e["event"] for e in events)
-
-        st.markdown("### 📊 Analysis overview")
-        cols = st.columns(5)
-        cols[0].metric("Key moments", len(events))
-        cols[1].metric("Sixes", counts.get("Six", 0))
-        cols[2].metric("Fours", counts.get("Four", 0))
-        cols[3].metric("Wickets", counts.get("Wicket", 0))
-        cols[4].metric("Milestones", counts.get("Fifty", 0) + counts.get("Century", 0))
-
-        st.markdown("### ✨ Generated match summary")
-        st.markdown(f"<div class='panel' style='border-left:3px solid #4de1d2'><div class='eyebrow'>AUTOMATED REPORT</div>"
-                    f"<div style='font-size:17px;line-height:1.7;color:#edf7ff;margin-top:9px'>{html.escape(summary)}</div></div>",
-                    unsafe_allow_html=True)
-
-        st.markdown("### 📈 Match timeline")
-        st.markdown(timeline_svg(res["db"], res["win"], events, duration), unsafe_allow_html=True)
-        legend = "".join(f"<span class='pill' style='color:{c};border-color:{c}55;background:{c}18'>{em} {name}</span>"
-                         for name, (em, c) in STYLE.items())
-        st.markdown(f"<div style='margin-top:8px'>{legend}</div>", unsafe_allow_html=True)
-
-        st.markdown("### 🏆 Key moments")
-        if events:
-            kinds = [k for k in STYLE if counts.get(k)]
-            shown = st.multiselect("Filter by type", kinds, default=kinds)
-            visible = [e for e in events if e["event"] in shown]
-
-            st.markdown("**▶ Moment player**")
-            labels = [f"{mc.stamp(e['time'])} · {e['event']} ({int(e['confidence'] * 100)}%)" for e in visible]
-            if visible:
-                pick = st.selectbox("Jump to a moment", range(len(visible)), format_func=lambda i: labels[i])
-                st.video(uploaded, start_time=max(int(visible[pick]["time"]) - 3, 0))
-                st.caption("Playback starts 3 seconds before the detected moment.")
-            for e in visible:
-                st.markdown(event_card(e), unsafe_allow_html=True)
+home_tab, sum_tab, board_tab = st.tabs(["Home", "Summariser", "Scoreboard"])
+with home_tab:
+    st.markdown(theme.HOME, unsafe_allow_html=True)
+with sum_tab:
+    left, right = st.columns([1.55, 1], gap="large")
+    with left:
+        st.markdown("### Upload match footage")
+        mode = st.radio("Video source", ["Upload a file", "Paste a link"], horizontal=True)
+        uploaded = None
+        if mode == "Paste a link":
+            url = st.text_input("YouTube or direct video link")
+            allowed = st.checkbox("I own this video or have permission to download it")
+            if st.button("Fetch video", disabled=not (url and allowed)):
+                st.session_state.pop("linked", None)
+                try:
+                    with st.spinner("Fetching the video…"):
+                        st.session_state["linked"] = (url, sources.fetch(url, imageio_ffmpeg.get_ffmpeg_exe()))
+                except Exception as exc:
+                    st.error(str(exc))
+            linked = st.session_state.get("linked")
+            if linked and linked[0] == url:
+                uploaded = linked[1]
+                uploaded.seek(0)
         else:
-            st.warning("No key moments found. Lower the minimum confidence or raise crowd sensitivity in the sidebar, "
-                       "or try a clip with clearer commentary.")
-            visible = []
+            uploaded = st.file_uploader("Choose a match video", type=["mp4", "mov", "mkv", "avi", "webm", "m4v"],
+                                    label_visibility="collapsed")
+        if uploaded:
+            st.video(uploaded)
+            st.markdown(f"<div class='small-muted'>Selected file · {html.escape(uploaded.name)} · {uploaded.size / 1024 / 1024:.1f} MB</div>",
+                        unsafe_allow_html=True)
+        else:
+            st.markdown("<div class='panel'><div style='font-size:34px'>🎥</div><h3 style='margin:8px 0'>Drop your match clip here</h3>"
+                        "<div class='small-muted'>MP4, MOV, MKV, AVI or WEBM · Works best with live commentary audio</div></div>",
+                        unsafe_allow_html=True)
+    with right:
+        st.markdown("### How it works")
+        st.markdown("<div class='panel'>1. The commentary is transcribed.<br>2. Crowd roars are detected.<br>"
+                    "3. The scoreboard is read, if you switch it on.<br>4. You review the moments and download the results.</div>",
+                    unsafe_allow_html=True)
 
-        with st.expander("View recognised commentary"):
-            if segments:
-                for s in segments:
-                    st.write(f"**[{mc.stamp(s['start'])}]** {s['text']}")
+    # ----------------------------------------------------------------------------
+    # analysis
+    # ----------------------------------------------------------------------------
+    st.markdown("## Match centre")
+
+    @st.cache_data(show_spinner=False, max_entries=2)
+    def middle_frame(data, ext):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "v" + ext)
+            with open(path, "wb") as f:
+                f.write(data)
+            return extras.preview_frame(path)
+
+
+    if uploaded:
+        file_key = f"{sport}:{uploaded.name}:{uploaded.size}"
+        score_box = None
+        if st.toggle("Read the on-screen scoreboard", help="Needs a score graphic such as 186/4 (18.2). Takes longer."):
+            xs = st.slider("Scoreboard left and right edges (%)", 0, 100, (0, 100) if sport == "Cricket" else (0, 45), key=f"xs-{sport}")
+            ys = st.slider("Scoreboard top and bottom edges (%)", 0, 100, (80, 100) if sport == "Cricket" else (0, 18), key=f"ys-{sport}")
+            if xs[0] < xs[1] and ys[0] < ys[1]:
+                score_box = (xs[0] / 100, ys[0] / 100, xs[1] / 100, ys[1] / 100)
+                try:
+                    frame = middle_frame(uploaded.getvalue(), os.path.splitext(uploaded.name)[1] or ".mp4")
+                    if frame is not None:
+                        st.image(extras.crop(frame, score_box), caption="This area will be read. It should show the score.")
+                except ImportError:
+                    st.error("Run `pip install -r requirements.txt` to enable scoreboard reading.")
+                    score_box = None
+        if st.button("⚡ ANALYSE MATCH & GENERATE SUMMARY"):
+            try:
+                res = run_pipeline(uploaded, engine, language, whisper_model, score_box, sport)
+            except Exception as exc:  # friendly error, never a stack trace
+                res = None
+                st.error(f"Analysis stopped: {exc}")
+            if res:
+                res["key"] = file_key
+                st.session_state["result"] = res
+
+        res = st.session_state.get("result")
+        if res and res.get("key") == file_key:
+            duration, segments = res["duration"], res["segments"]
+            st.caption(f"Time taken: speech-to-text {res['timing'][0]:.0f}s, scoreboard {res['timing'][1]:.0f}s. "
+                       f"Commentary lines recognised: {len(segments)}.")
+
+            # Everything below is recomputed instantly when sidebar filters change.
+            text_events = sports.find_events(sport, segments) if sport != "Cricket" else mc.find_events(segments, min_conf=min_conf,
+                                         dedupe_window=3.0 if res["engine"] == "whisper" else 7.0)
+            peaks = mc.detect_crowd_peaks(res["db"], res["win"], sensitivity=sens) if use_crowd else []
+            events = mc.fuse(text_events, peaks, segments, include_crowd_only=use_crowd and crowd_only)
+            if use_crowd:
+                events = [e for e in events if e["source"] != "crowd" or e["confidence"] >= min_conf - 0.15]
+            states = extras.stable_states(res["readings"])
+            if res["box"] and sport == "Cricket":
+                events = extras.merge_scoreboard(events, extras.score_events(states), states)
+            elif res["box"]:
+                events = sports.add_goals(sport, events, states)
+
+            st.markdown("### ✏️ Review detected moments")
+            st.caption("Untick a wrong detection or change its type. The summary, timeline, downloads and reel follow your edits. "
+                       "Changing detection filters can reset them.")
+            if events:
+                table = pd.DataFrame([{"keep": True, "time": mc.stamp(e["time"]), "event": e["event"],
+                                       "source": e["source"], "commentary": e["commentary"]} for e in events])
+                edited = st.data_editor(
+                    table, hide_index=True, disabled=["time", "source", "commentary"],
+                    column_config={"keep": st.column_config.CheckboxColumn("Keep"),
+                                   "event": st.column_config.SelectboxColumn("Type", options=list(STYLE), required=True)},
+                    key=f"edit-{file_key}-{hash(table.to_csv())}")
+                reviewed = []
+                for e, row in zip(events, edited.to_dict("records")):
+                    if row["keep"]:
+                        if row["event"] != e["event"]:
+                            e = {**e, "event": row["event"], "source": "edited by you", "confidence": 1.0}
+                        reviewed.append(e)
+                events = reviewed
+            counts = Counter(e["event"] for e in events)
+
+            if sport == "Cricket":
+                st.markdown("### 📊 Analysis overview")
+                cols = st.columns(5)
+                cols[0].metric("Key moments", len(events))
+                cols[1].metric("Sixes", counts.get("Six", 0))
+                cols[2].metric("Fours", counts.get("Four", 0))
+                cols[3].metric("Wickets", counts.get("Wicket", 0))
+                cols[4].metric("Milestones", counts.get("Fifty", 0) + counts.get("Century", 0))
             else:
-                st.write("No speech was recognised in this clip.")
+                st.markdown("### 📊 Analysis overview")
+                for col, (name, n) in zip(st.columns(4), [("Key moments", len(events))] + counts.most_common(3)):
+                    col.metric(name, n)
 
-        report = ["MATCHLENS — SPORTS MATCH SUMMARY", "", "SUMMARY", summary, "", "KEY MOMENTS"]
-        report += [f"[{mc.stamp(e['time'])}] {e['event']} ({int(e['confidence'] * 100)}%, {e['source']}): {e['commentary']}"
-                   for e in events]
-        report += ["", "RECOGNISED COMMENTARY"] + [f"[{mc.stamp(s['start'])}] {s['text']}" for s in segments]
-        csv = pd.DataFrame([{"time": mc.stamp(e["time"]), "seconds": round(e["time"], 1), "event": e["event"],
-                             "confidence": e["confidence"], "source": e["source"], "commentary": e["commentary"]}
-                            for e in events]).to_csv(index=False)
-        d1, d2 = st.columns(2)
-        d1.download_button("⬇ Download match report (.txt)", "\n".join(report), file_name="matchlens_report.txt")
-        d2.download_button("⬇ Download moments (.csv)", csv, file_name="matchlens_moments.csv")
-        st.caption("Results come from speech recognition, keyword rules and crowd-noise analysis. "
-                   "They can contain errors; 'crowd only' moments are unverified. Video frames are not analysed.")
-else:
-    st.markdown("<div class='panel'><div style='font-size:24px'>📈</div><b>Waiting for match footage</b>"
-                "<div class='small-muted'>Upload a video above to unlock the analysis dashboard.</div></div>",
+            st.markdown("### ✨ Generated match summary")
+            length = st.radio("Summary length", ["Short", "Detailed"], horizontal=True)
+            detailed = length == "Detailed"
+            summary = (extras.write_summary(events, duration, states, detailed=detailed) if sport == "Cricket"
+                       else sports.summary(sport, events, duration, states, detailed, segments))
+            if os.environ.get("ANTHROPIC_API_KEY") and st.button("Write an AI narrative"):
+                score_text = [r.get("text", f"{r['runs']}/{r['wickets']}") for r in states][-10:]
+                text = sports.ai_summary(sport, events, segments, score_text, detailed)
+                if text:
+                    st.session_state["ai"] = (f"{file_key}:{detailed}", text)
+                else:
+                    st.warning("The AI service didn't respond. The standard summary is shown.")
+            if st.session_state.get("ai", ("",))[0] == f"{file_key}:{detailed}":
+                summary = st.session_state["ai"][1]
+            with st.container(border=True):
+                st.write(summary)
+
+            st.markdown("### 📈 Match timeline")
+            st.markdown(timeline_svg(res["db"], res["win"], events, duration), unsafe_allow_html=True)
+            legend = "".join(f"<span class='pill' style='color:{c};border-color:{c}55;background:{c}18'>{em} {name}</span>"
+                             for name, (em, c) in STYLE.items())
+            st.markdown(f"<div style='margin-top:8px'>{legend}</div>", unsafe_allow_html=True)
+
+            st.markdown("### 🏆 Key moments")
+            if events:
+                kinds = [k for k in STYLE if counts.get(k)]
+                shown = st.multiselect("Filter by type", kinds, default=kinds)
+                visible = [e for e in events if e["event"] in shown]
+
+                st.markdown("**▶ Moment player**")
+                labels = [f"{mc.stamp(e['time'])} · {e['event']} ({int(e['confidence'] * 100)}%)" for e in visible]
+                if visible:
+                    pick = st.selectbox("Jump to a moment", range(len(visible)), format_func=lambda i: labels[i])
+                    st.video(uploaded, start_time=max(int(visible[pick]["time"]) - 3, 0))
+                    st.caption("Playback starts 3 seconds before the detected moment.")
+                for e in visible:
+                    st.markdown(event_card(e), unsafe_allow_html=True)
+            else:
+                st.warning("No key moments found. Lower the minimum confidence or raise crowd sensitivity in the sidebar, "
+                           "or try a clip with clearer commentary.")
+                visible = []
+
+            st.markdown("### 🎬 Highlight reel")
+            ranges = extras.clip_ranges(events, duration)
+            reel_key = f"{file_key}:{ranges}"
+            if not ranges:
+                st.info("Keep at least one moment to build a reel.")
+            elif st.button(f"Create highlight reel ({mc.stamp(sum(b - a for a, b in ranges))})"):
+                try:
+                    with st.spinner("Cutting and joining clips…"), tempfile.TemporaryDirectory() as d:
+                        src = os.path.join(d, "input" + (os.path.splitext(uploaded.name)[1] or ".mp4"))
+                        with open(src, "wb") as f:
+                            f.write(uploaded.getbuffer())
+                        out = extras.make_reel(imageio_ffmpeg.get_ffmpeg_exe(), src, ranges, d)
+                        with open(out, "rb") as f:
+                            st.session_state["reel"] = (reel_key, f.read())
+                except Exception as exc:
+                    st.error(str(exc))
+            reel = st.session_state.get("reel")
+            if reel and reel[0] == reel_key:
+                st.video(reel[1])
+                st.download_button("⬇ Download highlight reel (.mp4)", reel[1], "matchlens_highlights.mp4", "video/mp4")
+
+            with st.expander("View recognised commentary"):
+                if segments:
+                    for s in segments:
+                        st.write(f"**[{mc.stamp(s['start'])}]** {s['text']}")
+                else:
+                    st.write("No speech was recognised in this clip.")
+
+            report = ["MATCHLENS MATCH SUMMARY", "", "SUMMARY", summary, "", "KEY MOMENTS"]
+            report += [f"[{mc.stamp(e['time'])}] {e['event']} ({int(e['confidence'] * 100)}%, {e['source']}): {e['commentary']}"
+                       for e in events]
+            report += ["", "RECOGNISED COMMENTARY"] + [f"[{mc.stamp(s['start'])}] {s['text']}" for s in segments]
+            csv = pd.DataFrame([{"time": mc.stamp(e["time"]), "seconds": round(e["time"], 1), "event": e["event"],
+                                 "confidence": e["confidence"], "source": e["source"], "commentary": e["commentary"]}
+                                for e in events]).to_csv(index=False)
+            try:
+                from fpdf import FPDF
+                pdf = FPDF()
+                pdf.add_page()
+                pdf.set_font("Helvetica", size=11)
+                pdf.multi_cell(0, 6, "\n".join(report).encode("latin-1", "replace").decode("latin-1"), wrapmode="CHAR")
+                st.download_button("⬇ Download report (.pdf)", bytes(pdf.output()), "matchlens_report.pdf", "application/pdf")
+            except ImportError:
+                st.caption("Install fpdf2 to enable PDF export.")
+            d1, d2 = st.columns(2)
+            d1.download_button("⬇ Download match report (.txt)", "\n".join(report), file_name="matchlens_report.txt")
+            d2.download_button("⬇ Download moments (.csv)", csv, file_name="matchlens_moments.csv")
+            st.caption("Results come from speech recognition, keyword rules and crowd-noise analysis. "
+                       "They can contain errors; 'crowd only' moments are unverified. Only the scoreboard area of video frames is read, when enabled.")
+    else:
+        st.markdown("<div class='panel'><div style='font-size:24px'>📈</div><b>Waiting for match footage</b>"
+                    "<div class='small-muted'>Upload a video above to unlock the analysis dashboard.</div></div>",
+                    unsafe_allow_html=True)
+
+    # ----------------------------------------------------------------------------
+    # detector playground
+    # ----------------------------------------------------------------------------
+    if sport == "Cricket":
+      with st.expander("🧪 Test the detector on commentary text (no video needed)"):
+        sample = ("And that's gone for six!\nHe's launched it into the stands\nCracked away to the boundary\n"
+                  "Bowled him! What a delivery\nIndia need six runs to win\nThat's a wicketkeeper's catch")
+        txt = st.text_area("One commentary line per row", sample, height=150)
+        rows = []
+        for line in txt.splitlines():
+            if line.strip():
+                found = mc.analyse_sentence(line)
+                rows.append({"commentary": line, "detected": ", ".join(f"{k} ({int(v * 100)}%)" for k, v in found.items()) or "—"})
+        if rows:
+            st.dataframe(pd.DataFrame(rows), hide_index=True)
+
+    st.markdown("---")
+    st.markdown("<div style='display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
+                "<span class='small-muted'>MATCHLENS · Academic prototype</span>"
+                "<span class='small-muted'>Commentary, crowd audio and optional scoreboard reading · Not full video understanding</span></div>",
                 unsafe_allow_html=True)
 
-# ----------------------------------------------------------------------------
-# detector playground
-# ----------------------------------------------------------------------------
-with st.expander("🧪 Test the detector on commentary text (no video needed)"):
-    sample = ("And that's gone for six!\nHe's launched it into the stands\nCracked away to the boundary\n"
-              "Bowled him! What a delivery\nIndia need six runs to win\nThat's a wicketkeeper's catch")
-    txt = st.text_area("One commentary line per row", sample, height=150)
-    rows = []
-    for line in txt.splitlines():
-        if line.strip():
-            found = mc.analyse_sentence(line)
-            rows.append({"commentary": line, "detected": ", ".join(f"{k} ({int(v * 100)}%)" for k, v in found.items()) or "—"})
-    if rows:
-        st.dataframe(pd.DataFrame(rows), hide_index=True)
-
-st.markdown("---")
-st.markdown("<div style='display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
-            "<span class='small-muted'>MATCHLENS · Academic prototype</span>"
-            "<span class='small-muted'>Commentary + crowd-audio analysis · Not full video understanding</span></div>",
-            unsafe_allow_html=True)
+with board_tab:
+    res = st.session_state.get("result")
+    if not (res and res.get("key", "").startswith(sport + ":") and res["readings"]):
+        st.info(f"No {sport.lower()} scoreboard yet. In Summariser, switch on scoreboard reading and analyse a video.")
+    else:
+        states = extras.stable_states(res["readings"])
+        last = states[-1] if states else res["readings"][-1]
+        if sport == "Cricket" or sport in sports.DASH:
+            teams = last.get("teams") or ("Team A (name unavailable)", "Team B (name unavailable)")
+            if sport == "Cricket":
+                c = st.columns(3)
+                c[0].metric("Runs", last["runs"])
+                c[1].metric("Wickets", last["wickets"])
+                c[2].metric("Overs", f"{last['balls'] // 6}.{last['balls'] % 6}" if last["balls"] is not None else "Unavailable")
+            else:
+                c = st.columns(3)
+                c[0].metric(teams[0], last["runs"])
+                c[1].metric(teams[1], last["wickets"])
+                c[2].metric("Match clock", last.get("clock") or "Unavailable")
+            if states:
+                st.markdown("### Score progression")
+                names = ["Runs", "Wickets"] if sport == "Cricket" else list(teams)
+                st.line_chart(pd.DataFrame([[r["runs"], r["wickets"]] for r in states], columns=names,
+                                           index=pd.Index([round(r["time"]) for r in states], name="Seconds")))
+        st.markdown("### Text read from the screen")
+        st.dataframe(pd.DataFrame([{"Time": mc.stamp(r["time"]), "On screen": r.get("text") or f"{r['runs']}/{r['wickets']}"}
+                                   for r in res["readings"]]), hide_index=True)
