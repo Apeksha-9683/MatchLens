@@ -1,7 +1,7 @@
 # 🏏 MatchLens – AI-Powered Sports Match Video Summarization
 ## 🚀 Live Demo
 
-👉 [Click here to explore MatchLens](https://matchlens.streamlit.app/)
+👉 [Click here to explore MatchLens](https://matchlens-sportsanalyzer.streamlit.app/)
 
 
 MatchLens is an AI-powered sports video analysis application designed to simplify the process of reviewing long sports matches. It analyzes uploaded match videos and generates meaningful summaries, helping users focus on important moments instead of watching the entire recording.
@@ -100,3 +100,14 @@ The main objective of MatchLens is to make sports video analysis faster and easi
 **MatchLens – AI-Powered Sports Match Video Summarization**
 
 Developed as an academic project.
+
+## New features
+
+- Scoreboard reading (turn on the toggle, then set the box around the score; runs/wickets order, e.g. 186/4).
+- Short and detailed written summaries.
+- Editing of detected moments.
+- Downloadable highlight reel.
+
+## Login
+
+Accounts are stored in data/users.db (not committed). Passwords are salted scrypt hashes; 5 wrong attempts lock an account for 15 minutes.

@@ -327,10 +327,21 @@ def load_whisper(model_name: str = "base.en"):
     return WhisperModel(model_name, device="cpu", compute_type="int8")
 
 
-def transcribe_whisper(model, wav_path: str, duration: float, progress_cb=None):
+def transcribe_whisper(model, wav_path: str, duration: float, progress_cb=None, prompt=None):
+    # Decode the WAV ourselves and pass samples to Whisper. Passing a path makes
+    # faster-whisper call PyAV's av.open(metadata_errors=...), which PyAV >= 19
+    # rejects ("open() got an unexpected keyword argument 'metadata_errors'").
+    # extract_audio() always writes 16 kHz mono PCM16, ideal for this.
+    audio = wav_path
+    try:
+        samples, rate = read_wav(wav_path)
+        if rate == 16000:
+            audio = samples.astype(np.float32) / 32768.0
+    except Exception:
+        pass  # fall back to letting faster-whisper decode the path
     segments, _ = model.transcribe(
-        wav_path, language="en", beam_size=5, vad_filter=False,
-        condition_on_previous_text=False, initial_prompt=CRICKET_PROMPT,
+        audio, language="en", beam_size=5, vad_filter=False,
+        condition_on_previous_text=False, initial_prompt=prompt or CRICKET_PROMPT,
     )
     out = []
     for s in segments:

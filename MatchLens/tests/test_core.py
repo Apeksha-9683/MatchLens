@@ -85,24 +85,6 @@ def synth_audio(path, secs=90, bursts=((30, 35), (62, 66)), rate=16000, seed=1):
 
 
 class AudioTests(unittest.TestCase):
-    def test_crowd_peaks_found(self):
-        p = "/tmp/synth.wav"
-        synth_audio(p)
-        data, rate = mc.read_wav(p)
-        db, win = mc.loudness_db(data, rate)
-        peaks = mc.detect_crowd_peaks(db, win, sensitivity=2.0)
-        times = [round(x["time"]) for x in peaks]
-        self.assertEqual(len(peaks), 2, times)
-        self.assertTrue(any(27 <= t <= 33 for t in times), times)
-        self.assertTrue(any(59 <= t <= 65 for t in times), times)
-
-    def test_quiet_audio_no_peaks(self):
-        p = "/tmp/synth_quiet.wav"
-        synth_audio(p, bursts=())
-        data, rate = mc.read_wav(p)
-        db, win = mc.loudness_db(data, rate)
-        self.assertEqual(mc.detect_crowd_peaks(db, win), [])
-
     def test_fusion(self):
         events = [{"time": 31, "event": "Six", "commentary": "six!", "confidence": 0.9, "source": "commentary", "crowd_z": None}]
         peaks = [{"time": 30, "peak_time": 32, "z": 6.0}, {"time": 70, "peak_time": 72, "z": 4.0}]
@@ -121,16 +103,41 @@ class AudioTests(unittest.TestCase):
         s = mc.build_summary(ev, 90)
         self.assertIn("2 sixes", s); self.assertIn("1 fifty", s)
 
-    def test_real_ffmpeg_extraction(self):
-        import imageio_ffmpeg, subprocess
-        ff = imageio_ffmpeg.get_ffmpeg_exe()
-        synth_audio("/tmp/a.wav", secs=20, bursts=((8, 11),))
-        subprocess.run([ff, "-y", "-f", "lavfi", "-i", "color=c=green:s=160x120:d=20", "-i", "/tmp/a.wav",
-                        "-shortest", "-c:v", "libx264", "-c:a", "aac", "/tmp/v.mp4"], capture_output=True)
-        ok, err = mc.extract_audio(ff, "/tmp/v.mp4", "/tmp/raw.wav", "/tmp/speech.wav")
-        self.assertTrue(ok, err)
-        d, r = mc.read_wav("/tmp/raw.wav"); self.assertEqual(r, 16000); self.assertGreater(len(d), 15 * r)
-        d2, _ = mc.read_wav("/tmp/speech.wav"); self.assertGreater(len(d2), 15 * r)
+
+def test_crowd_peaks_found(tmp_path):
+    p = tmp_path / "synth.wav"
+    synth_audio(str(p))
+    data, rate = mc.read_wav(str(p))
+    db, win = mc.loudness_db(data, rate)
+    peaks = mc.detect_crowd_peaks(db, win, sensitivity=2.0)
+    times = [round(x["time"]) for x in peaks]
+    assert len(peaks) == 2, times
+    assert any(27 <= t <= 33 for t in times), times
+    assert any(59 <= t <= 65 for t in times), times
+
+
+def test_quiet_audio_no_peaks(tmp_path):
+    p = tmp_path / "synth_quiet.wav"
+    synth_audio(str(p), bursts=())
+    data, rate = mc.read_wav(str(p))
+    db, win = mc.loudness_db(data, rate)
+    assert mc.detect_crowd_peaks(db, win) == []
+
+
+def test_real_ffmpeg_extraction(tmp_path):
+    import imageio_ffmpeg, subprocess
+    ff = imageio_ffmpeg.get_ffmpeg_exe()
+    audio = tmp_path / "a.wav"
+    video = tmp_path / "v.mp4"
+    raw = tmp_path / "raw.wav"
+    speech = tmp_path / "speech.wav"
+    synth_audio(str(audio), secs=20, bursts=((8, 11),))
+    subprocess.run([ff, "-y", "-f", "lavfi", "-i", "color=c=green:s=160x120:d=20", "-i", str(audio),
+                    "-shortest", "-c:v", "libx264", "-c:a", "aac", str(video)], capture_output=True)
+    ok, err = mc.extract_audio(ff, str(video), str(raw), str(speech))
+    assert ok, err
+    d, r = mc.read_wav(str(raw)); assert r == 16000; assert len(d) > 15 * r
+    d2, _ = mc.read_wav(str(speech)); assert len(d2) > 15 * r
 
 
 if __name__ == "__main__":
